@@ -8,13 +8,15 @@ export async function openFiles(dataDir) {
   folder = path.join(dataDir, 'pictures');
   await mkdir(folder, { recursive: true });
 }
+export const newName = (ext) => `${randomUUID()}.${ext}`;
+export const where = (name = '') => path.join(folder, path.basename(name));
 export async function save(buffer, ext) {
-  const name = `${randomUUID()}.${ext}`;
-  await writeFile(path.join(folder, name), buffer);
+  const name = newName(ext);
+  await writeFile(where(name), buffer);
   return name;
 }
-export const load = (name) => readFile(path.join(folder, path.basename(name)));
-export const remove = (name) => (name ? rm(path.join(folder, path.basename(name)), { force: true }) : undefined);
+export const load = (name) => readFile(where(name));
+export const remove = (name) => (name ? rm(where(name), { force: true }) : undefined);
 export async function listOld(before) {
   const names = await readdir(folder);
   const times = await Promise.all(names.map((n) => stat(path.join(folder, n)).then((s) => s.mtime, () => new Date())));

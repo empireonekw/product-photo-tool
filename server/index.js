@@ -11,6 +11,7 @@ if (!process.env.OPENROUTER_API_KEY) stop('OPENROUTER_API_KEY is missing in the 
 const { connect, disconnect } = await import('./db.js');
 const { openFiles } = await import('./files.js');
 const { resumeQueue } = await import('./queue.js');
+const { endOldVideos } = await import('./video-queue.js');
 const { createApp } = await import('./app.js');
 const { openAuth } = await import('./auth.js');
 const { startCleanup } = await import('./cleanup.js');
@@ -25,6 +26,7 @@ await connect(root).catch((e) => stop(`MongoDB did not start: ${e.message}`));
 await User.init(); // makes sure one email is one account
 await openAuth();
 await startCleanup();
+await endOldVideos();
 await resumeQueue();
 
 // Only reachable from this computer, unless HOST says otherwise (Docker does).

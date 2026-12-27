@@ -7,6 +7,15 @@ Built with MongoDB, Express, React and Node.
 Photos with measurements or explaining text (size guides) are found by Qwen4 and stay as they are; they only get the watermark.
 Tick "Only watermark" on any photo to do the same by hand. That is free, no AI is used.
 
+## Watermark & clean
+A separate page for your own photos and videos, without AI and free. It adds your watermark (from Settings) and removes hidden data
+such as GPS, phone model, dates and AI tags. Photos keep their size.
+- Videos can be MP4, MOV, WebM or MKV, up to 500 MB. Without the watermark, picture and sound are copied exactly as they are.
+  With it, the video is saved again in high quality in the background; the sound is still copied.
+- Videos need ffmpeg. On a Mac: `brew install ffmpeg`. Docker installs it by itself.
+- Each user can keep 2 GB there. Files are deleted after `KEEP_HOURS`, like everything else.
+- H.265 videos that are copied can still name the program that made the video. Nothing about you or the place is in there.
+
 ## Start it on this Mac
 Double-click **Start Photo Tool.command**. It opens http://localhost:4000. Close the window to stop it.
 Or: `npm install`, `npm run build`, `npm start`. Only this Mac can open it.
@@ -36,7 +45,7 @@ You need a VPS with Ubuntu, Docker and Nginx, and a (sub)domain that points to i
    ```
    server {
      server_name photos.example.com;
-     client_max_body_size 30m;
+     client_max_body_size 510m; # videos can be 500 MB
      location / {
        proxy_pass http://127.0.0.1:4000;
        proxy_set_header Host $host;
@@ -53,8 +62,9 @@ Update: `git pull`, then repeat step 3. Accounts, settings and logos stay in the
 ## Where things are
 - `server/angles.js`: what each angle asks the AI. Change the wording here.
 - `server/pictures.js`: watermark, see-through logo, edge blur, removing hidden data. `server/queue.js`: makes 8 pictures at a time, retries 3 times.
+- `server/video.js`: cleaning and watermarking videos. `server/video-queue.js`: does 2 at a time.
 - `server/app.js`: the API. `client/src`: the screens. `data/`: pictures and local database.
-- `npm test` checks the blur, watermark, hidden data and bad uploads.
+- `npm test` checks the blur, watermark, hidden data, videos and bad uploads.
 
 ## Good to know
 - The AI guesses what a photo does not show. Compare each picture with the real product before you use it.

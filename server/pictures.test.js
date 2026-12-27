@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import sharp from 'sharp';
-import { cutLogo, finish, readLogo, readPhoto } from './pictures.js';
+import { cleanPhoto, cutLogo, finish, readLogo, readPhoto } from './pictures.js';
 import { nearestRatio } from './ai.js';
 import { hiddenData, isClean } from './hidden.js';
 
@@ -81,4 +81,28 @@ test('the tool sees which hidden data a file has', async () => {
   assert.deepEqual([await hiddenData(done), isClean(done)], [[], true]);
   assert.deepEqual(await hiddenData(await sharp(phone).keepMetadata().png().toBuffer()), ['camera', 'gps', 'date', 'software']);
   assert.deepEqual(await hiddenData(Buffer.from('broken')), []);
+});
+
+test('watermark and clean keeps the size, turns the photo upright and leaves no hidden data', async () => {
+  const phone = await sharp(sample).resize(3600, 2400, { fit: 'fill' }).withExif({ IFD0: { Make: 'Apple' }, IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '51/1 30/1 0/1' } }).withMetadata({ orientation: 6 }).jpeg().toBuffer();
+  assert.deepEqual([(await sharp(phone).metadata()).orientation, await hiddenData(phone)], [6, ['camera', 'gps']]);
+  const plain = await cleanPhoto(phone, null, null), marked = await cleanPhoto(phone, { ...wm }, null);
+  for (const { data, ext } of [plain, marked]) {
+    const m = await sharp(data).metadata();
+    assert.deepEqual([ext, m.width, m.height, m.orientation], ['jpg', 2400, 3600, undefined]);
+    assert.deepEqual([await hiddenData(data), isClean(data)], [[], true]);
+  }
+  const corner = { left: 1500, top: 3300, width: 800, height: 250 }, top = { left: 200, top: 200, width: 800, height: 250 };
+  assert.ok(diff(await raw(plain.data, corner), await raw(marked.data, corner)) > 3);
+  assert.ok(diff(await raw(plain.data, top), await raw(marked.data, top)) < 0.5);
+});
+
+test('watermark and clean keeps see-through pictures see-through', async () => {
+  const png = await sharp({ create: { width: 400, height: 300, channels: 4, background: { r: 200, g: 30, b: 30, alpha: 0 } } }).withExif({ IFD0: { Software: 'Canva' } }).png().toBuffer();
+  assert.equal(isClean(png), false);
+  for (const mark of [null, wm]) {
+    const { data, ext } = await cleanPhoto(png, mark, null);
+    assert.deepEqual([ext, isClean(data), (await sharp(data).metadata()).hasAlpha, (await sharp(data).stats()).isOpaque], ['png', true, true, false]);
+  }
+  await assert.rejects(cleanPhoto(Buffer.from('hello'), null, null), /could not be read/);
 });

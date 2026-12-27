@@ -6,18 +6,27 @@ import yazl from 'yazl';
 import mongoose from 'mongoose';
 import { ANGLES, KEEP } from './angles.js';
 import { PRICES, isGuide } from './ai.js';
-import { POSITIONS, Product, RATIOS, Settings, Shot, Spend, getSettings } from './models.js';
-import { load, remove, save } from './files.js';
-import { PhotoError, cutLogo, finish, forLook, readLogo, readPhoto } from './pictures.js';
+import { Clean, POSITIONS, Product, RATIOS, Settings, Shot, Spend, getSettings } from './models.js';
+import { load, newName, remove, save, where } from './files.js';
+import { PhotoError, cleanPhoto, cutLogo, finish, forLook, readLogo, readPhoto, thumb } from './pictures.js';
+import { videoKind } from './video.js';
+import { queueVideo } from './video-queue.js';
 import { KINDS, hiddenData, isClean } from './hidden.js';
 import { runQueue } from './queue.js';
 import { login, loginLimit, logout, me, needLogin, onlyOwnSite, signup, signupLimit, signupTries } from './auth.js';
-import { KEEP_HOURS, removeProduct } from './cleanup.js';
+import { KEEP_HOURS, removeClean, removeProduct } from './cleanup.js';
 
 const MAX_PHOTOS = 100;
 const perDay = () => Number(process.env.MAX_PICTURES_PER_DAY) || 300;
 const perUser = () => Number(process.env.MAX_PICTURES_PER_USER) || 100;
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024, files: 1 } });
+const upload = multer({ defParamCharset: 'utf8', storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024, files: 1 } });
+// Videos are too big for the memory, so they go straight to the disk.
+const MAX_VIDEO_MB = 500;
+const CLEAN_ROOM_GB = 2; // for each user, so nobody can fill the disk
+const uploadVideo = multer({
+  storage: multer.diskStorage({ destination: (req, file, done) => done(null, where()), filename: (req, file, done) => done(null, newName('upload')) }),
+  limits: { fileSize: MAX_VIDEO_MB * 1024 * 1024, files: 1 }, defParamCharset: 'utf8',
+});
 
 class Problem extends Error {
   constructor(message, status = 400) {
@@ -63,6 +72,18 @@ async function finishShot(shot, product, settings, logo, width) {
   return finish(await load(photo.file), { watermark: settings.watermark, edges: { on: false } }, logo, width);
 }
 
+function sendZip(res, name) {
+  const zip = new yazl.ZipFile();
+  const fail = (e) => { // a broken download is better than a ZIP that silently misses pictures
+    console.error('ZIP:', e);
+    res.destroy(e);
+  };
+  zip.on('error', fail);
+  res.attachment(name);
+  zip.outputStream.pipe(res);
+  return { zip, fail };
+}
+
 // Photos upload side by side, so they are put back in the order they were added.
 const inOrder = (product) => [...product.photos].sort((a, b) => a.order - b.order);
 
@@ -85,7 +106,7 @@ export function createApp(clientDir) {
     const [sum] = await Spend.aggregate([{ $match: { user: req.user._id } }, { $group: { _id: null, cost: { $sum: '$cost' }, count: { $sum: { $cond: ['$check', 0, 1] } } } }]);
     res.json({
       angles: Object.entries(ANGLES).map(([id, a]) => ({ id, label: a.label, guess: !!a.guess })),
-      prices: PRICES, positions: POSITIONS, ratios: RATIOS, maxPhotos: MAX_PHOTOS, keepHours: KEEP_HOURS,
+      prices: PRICES, positions: POSITIONS, ratios: RATIOS, maxPhotos: MAX_PHOTOS, maxVideoMb: MAX_VIDEO_MB, keepHours: KEEP_HOURS,
       spent: sum?.cost || 0, made: sum?.count || 0,
       settings: await getSettings(req.user._id),
     });
@@ -261,14 +282,7 @@ export function createApp(clientDir) {
     const s = await getSettings(req.user._id);
     const logo = await logoOf(s);
     const base = slug(product.name);
-    const zip = new yazl.ZipFile();
-    const fail = (e) => { // a broken download is better than a ZIP that silently misses pictures
-      console.error('ZIP:', e);
-      res.destroy(e);
-    };
-    zip.on('error', fail);
-    res.attachment(`${base}-photos.zip`);
-    zip.outputStream.pipe(res);
+    const { zip, fail } = sendZip(res, `${base}-photos.zip`);
     try {
       const add = (buffer, name) => {
         if (!isClean(buffer)) throw new Error(`Hidden data left in ${name}`);
@@ -286,6 +300,78 @@ export function createApp(clientDir) {
     }
   });
 
+  // Watermark & clean: no AI and free. Photos are finished at once, videos in the background. They wait here to be downloaded.
+  const showClean = ({ _id, name, type, status, error, size, marked, removed, createdAt }) => ({ _id, name, type, status, error, size, marked, createdAt, ai: removed.includes('ai'), removed: removed.map((k) => KINDS[k]) });
+  const findClean = async (req) => {
+    const item = mongoose.isValidObjectId(req.params.id) && (await Clean.findOne({ _id: req.params.id, user: req.user._id }));
+    if (!item) throw new Problem('This file was not found. Files are deleted automatically after a while.', 404);
+    return item;
+  };
+  const hasRoom = async (req, res, next) => {
+    const [sum] = await Clean.aggregate([{ $match: { user: req.user._id } }, { $group: { _id: null, size: { $sum: '$size' } } }]);
+    if ((sum?.size || 0) + (Number(req.headers['content-length']) || 0) > CLEAN_ROOM_GB * 1024 ** 3) throw new Problem(`There is room for ${CLEAN_ROOM_GB} GB of files. Download and delete some first.`, 413);
+    next();
+  };
+  const markFor = async (req) => {
+    if (req.body.watermark !== 'true') return { wm: null, logo: null };
+    const wm = (await getSettings(req.user._id)).watermark;
+    const logo = wm.type === 'logo' && wm.logo ? await load(wm.logo).catch(() => null) : null;
+    if (wm.type === 'logo' ? !logo : !wm.text.trim()) throw new Problem('Your watermark is not set. Set it up in Settings first.');
+    return { wm, logo };
+  };
+  const cleanName = (file, ext) => `${slug(path.parse(file.originalname).name)}.${ext}`;
+  api.get('/clean', async (req, res) => {
+    res.json((await Clean.find({ user: req.user._id }).sort({ createdAt: -1, _id: -1 })).map(showClean));
+  });
+  api.post('/clean/photos', hasRoom, upload.single('photo'), async (req, res) => {
+    if (!req.file) throw new Problem('Choose a photo.');
+    const { wm, logo } = await markFor(req);
+    const { data, ext } = await cleanPhoto(req.file.buffer, wm, logo);
+    const removed = await hiddenData(req.file.buffer);
+    if (!isClean(data)) throw new Error('Hidden data left in a photo');
+    const file = await save(data, ext);
+    res.status(201).json(showClean(await Clean.create({ user: req.user._id, name: cleanName(req.file, ext), type: 'photo', file, size: data.length, marked: !!wm, removed })));
+  });
+  api.post('/clean/videos', hasRoom, uploadVideo.single('video'), async (req, res) => {
+    if (!req.file) throw new Problem('Choose a video.');
+    try {
+      const kind = await videoKind(req.file.path);
+      const mark = await markFor(req);
+      const item = await Clean.create({ user: req.user._id, name: cleanName(req.file, kind), type: 'video', status: 'working', file: req.file.filename, size: req.file.size, marked: !!mark.wm });
+      queueVideo(item, kind, mark);
+      res.status(201).json(showClean(item));
+    } catch (e) {
+      await remove(req.file.filename);
+      throw e;
+    }
+  });
+  api.get('/clean/zip', async (req, res) => {
+    const items = await Clean.find({ user: req.user._id, status: 'done' }).sort({ createdAt: 1, _id: 1 });
+    if (!items.length) throw new Problem('Add a photo or video first.');
+    const { zip } = sendZip(res, 'clean-files.zip');
+    items.forEach((c, i) => zip.addFile(where(c.file), `${i + 1}-${c.name}`, { compress: false }));
+    zip.end();
+  });
+  api.get('/clean/:id/thumb', async (req, res) => {
+    const item = await findClean(req);
+    if (item.type !== 'photo') throw new Problem('Not found.', 404);
+    res.set({ 'Cache-Control': 'private, max-age=3600', Vary: 'Cookie' }).type('webp').send(await thumb(await load(item.file)));
+  });
+  api.get('/clean/:id/file', async (req, res) => {
+    const item = await findClean(req);
+    if (item.status !== 'done') throw new Problem('This file is not ready.', 404);
+    if (req.query.download === '1') res.attachment(item.name);
+    res.set({ 'Cache-Control': 'private, max-age=3600', Vary: 'Cookie' }).sendFile(item.file, { root: where(), cacheControl: false });
+  });
+  api.delete('/clean/:id', async (req, res) => {
+    await removeClean(await findClean(req));
+    res.json({ ok: true });
+  });
+  api.delete('/clean', async (req, res) => {
+    for (const item of await Clean.find({ user: req.user._id })) await removeClean(item);
+    res.json({ ok: true });
+  });
+
   api.use((req, res) => res.status(404).json({ error: 'Not found.' }));
   app.use('/api', api);
   app.use(express.static(clientDir));
@@ -294,7 +380,7 @@ export function createApp(clientDir) {
   app.use((err, req, res, next) => {
     if (res.headersSent) return res.destroy(err);
     if (err instanceof multer.MulterError) {
-      const say = { LIMIT_FILE_SIZE: 'A photo is bigger than 25 MB.', LIMIT_FILE_COUNT: 'Send one file at a time.' };
+      const say = { LIMIT_FILE_SIZE: err.field === 'video' ? `A video is bigger than ${MAX_VIDEO_MB} MB.` : 'A photo is bigger than 25 MB.', LIMIT_FILE_COUNT: 'Send one file at a time.' };
       return res.status(400).json({ error: say[err.code] || 'The upload did not work.' });
     }
     if (err instanceof PhotoError) return res.status(400).json({ error: `The file ${err.message}.` });

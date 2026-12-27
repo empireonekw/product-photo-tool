@@ -7,14 +7,16 @@ const HEIC = /^(heic|heix|hevc|heim|heis|mif1|msf1)$/;
 
 export class PhotoError extends Error {}
 
+async function fromHeic(buffer) {
+  const heic = buffer.toString('latin1', 4, 8) === 'ftyp' && HEIC.test(buffer.toString('latin1', 8, 12));
+  return heic ? Buffer.from(await heicConvert({ buffer, format: 'JPEG', quality: 0.95 })) : buffer;
+}
+
 // Makes any uploaded photo a clean JPEG. sharp keeps no metadata unless asked to,
 // so camera details and the GPS place are gone from here on.
 export async function readPhoto(buffer) {
   try {
-    if (buffer.toString('latin1', 4, 8) === 'ftyp' && HEIC.test(buffer.toString('latin1', 8, 12))) {
-      buffer = Buffer.from(await heicConvert({ buffer, format: 'JPEG', quality: 0.95 }));
-    }
-    const { data, info } = await sharp(buffer, LIMIT).rotate().flatten({ background: '#fff' })
+    const { data, info } = await sharp(await fromHeic(buffer), LIMIT).rotate().flatten({ background: '#fff' })
       .resize(3000, 3000, { fit: 'inside', withoutEnlargement: true })
       .jpeg({ quality: 93, chromaSubsampling: '4:4:4' }).toBuffer({ resolveWithObject: true });
     if (Math.min(info.width, info.height) < 256) throw new PhotoError('is too small. Use a photo of at least 256 pixels on each side');
@@ -162,3 +164,33 @@ export async function finish(buffer, settings, logo, width) {
   if (settings.watermark.on) img = await watermark(img, info.width, info.height, settings.watermark, logo);
   return sharp(img).jpeg({ quality: width ? 82 : 93, chromaSubsampling: '4:4:4' }).toBuffer();
 }
+
+// No AI: the same photo in its own size, with the watermark if there is one, and with no metadata at all.
+// See-through pictures stay PNG, everything else becomes a JPEG.
+export async function cleanPhoto(buffer, wm, logo) {
+  let start;
+  try {
+    const photo = await fromHeic(buffer);
+    const { pages = 1, hasAlpha } = await sharp(photo, LIMIT).metadata();
+    if (pages > 1) throw new PhotoError('has more than one picture in it. Use a normal photo');
+    const clear = hasAlpha && !(await sharp(photo, LIMIT).stats()).isOpaque;
+    const img = sharp(photo, LIMIT).rotate();
+    start = { ...(await (clear ? img : img.removeAlpha()).png({ compressionLevel: 1 }).toBuffer({ resolveWithObject: true })), clear };
+  } catch (e) {
+    if (e instanceof PhotoError) throw e;
+    throw new PhotoError('could not be read. Use a JPG, PNG, WebP or HEIC photo');
+  }
+  const { data, info, clear } = start;
+  const img = sharp(wm ? await watermark(data, info.width, info.height, wm, logo) : data);
+  return clear
+    ? { data: await img.png().toBuffer(), ext: 'png' }
+    : { data: await img.jpeg({ quality: 95, chromaSubsampling: '4:4:4' }).toBuffer(), ext: 'jpg' };
+}
+
+// Only the watermark on an empty see-through picture, to lay over a video.
+export async function markLayer(width, height, wm, logo) {
+  const empty = await sharp({ create: { width, height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).png().toBuffer();
+  return watermark(empty, width, height, wm, logo);
+}
+
+export const thumb = (buffer) => sharp(buffer).resize(600, 600, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 80 }).toBuffer();

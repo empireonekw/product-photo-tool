@@ -59,5 +59,14 @@ export async function hiddenData(buffer) {
   return Object.keys(KINDS).filter((k) => found.has(k));
 }
 
+const PNG_PARTS = new Set(['IHDR', 'PLTE', 'tRNS', 'IDAT', 'IEND', 'pHYs', 'sRGB', 'gAMA', 'cHRM', 'sBIT', 'bKGD']);
+function pngParts(b) {
+  const parts = [];
+  for (let i = 8; i + 8 <= b.length; i += 12 + b.readUInt32BE(i)) parts.push(b.toString('latin1', i + 4, i + 8));
+  return parts;
+}
+
 // A finished picture may only hold the picture: no information blocks of any kind.
-export const isClean = (jpeg) => jpegBlocks(jpeg).every((b) => b.type !== 0xfe && (b.type < 0xe1 || b.type > 0xef));
+export const isClean = (b) => (b.toString('latin1', 1, 4) === 'PNG'
+  ? pngParts(b).every((p) => PNG_PARTS.has(p))
+  : jpegBlocks(b).every((x) => x.type !== 0xfe && (x.type < 0xe1 || x.type > 0xef)));

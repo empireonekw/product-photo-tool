@@ -66,6 +66,19 @@ export const Shot = model('Shot', shot);
 // One line per paid picture (or per size guide check). It stays when a product is deleted, so the total and the daily limit stay right.
 export const Spend = model('Spend', new Schema({ user: OWNER, cost: Number, check: { type: Boolean, default: false }, at: { type: Date, default: Date.now, index: true } }));
 
+// A photo or video from "Watermark & clean". Only the finished file is kept. While a video is worked on, `file` is the one that was added.
+export const Clean = model('Clean', new Schema({
+  user: OWNER,
+  name: { type: String, required: true },
+  type: { type: String, enum: ['photo', 'video'], required: true },
+  status: { type: String, enum: ['working', 'done', 'failed'], default: 'done' },
+  error: { type: String, default: '' },
+  file: { type: String, default: '' },
+  size: { type: Number, required: true },
+  marked: { type: Boolean, default: false },
+  removed: [String],
+}, { timestamps: true }));
+
 export const getSettings = async (user) =>
   Settings.findByIdAndUpdate(String(user), {}, { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true });
 

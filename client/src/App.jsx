@@ -4,6 +4,7 @@ import NewProduct from './NewProduct.jsx';
 import Products from './Products.jsx';
 import Product from './Product.jsx';
 import Settings from './Settings.jsx';
+import Clean from './Clean.jsx';
 
 const route = () => window.location.hash.slice(2);
 
@@ -46,12 +47,14 @@ export default function App() {
       <nav aria-label="Main">
         {tab('#/', 'New', !name)}
         {tab('#/products', 'Recent', name === 'products' || name === 'p')}
+        {tab('#/clean', 'Watermark & clean', name === 'clean')}
         {tab('#/settings', 'Settings', name === 'settings')}
         <button className="link" title={me.email} onClick={logout}>Log out</button>
       </nav>
     </header>
     {name === 'products' ? <Products config={config} />
       : name === 'p' ? <Product key={id} id={id} config={config} />
+      : name === 'clean' ? <Clean config={config} />
       : name === 'settings' ? <Settings config={config} saved={(settings) => setConfig((c) => ({ ...c, settings }))} />
       : <NewProduct config={config} />}
   </>;
