@@ -22,7 +22,7 @@ On the server: `docker compose exec app node server/reset-password.js EMAIL`.
 $0.014 for each large picture (2K), $0.009 for each normal one (1K). Redo costs the same again.
 Changing the watermark is free, because the clean AI picture is kept. Camera blur is part of the picture, so it needs Redo.
 Your OpenRouter credit pays for all users. In `.env`, `MAX_PICTURES_PER_USER` (100) and `MAX_PICTURES_PER_DAY` (300, everybody together)
-stop surprise bills, and only people who know the `SIGNUP_CODE` can sign up. Users see it in Settings.
+stop surprise bills. Anyone who can open the address can sign up, so keep these limits low.
 
 ## Put it on a Contabo server
 You need a VPS with Ubuntu, Docker and Nginx, and a (sub)domain that points to it, for example photos.example.com.
@@ -30,7 +30,7 @@ You need a VPS with Ubuntu, Docker and Nginx, and a (sub)domain that points to i
 1. On the server, get the code (the repo is private, so the server needs a GitHub deploy key or login):
    `git clone git@github.com:empireonekw/product-photo-tool.git /opt/product-photo-tool`
 2. On the server: `cd /opt/product-photo-tool && cp .env.example .env && nano .env`.
-   Fill in `OPENROUTER_API_KEY`, the limits, and a `SIGNUP_CODE` of 8 characters or more. It will not start without one.
+   Only `OPENROUTER_API_KEY` is needed. The other values already have defaults.
 3. Start it: `docker compose up -d --build`. See messages: `docker compose logs -f app`.
 4. Nginx site:
    ```

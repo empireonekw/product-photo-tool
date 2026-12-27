@@ -85,7 +85,7 @@ export function createApp(clientDir) {
     const [sum] = await Spend.aggregate([{ $match: { user: req.user._id } }, { $group: { _id: null, cost: { $sum: '$cost' }, count: { $sum: { $cond: ['$check', 0, 1] } } } }]);
     res.json({
       angles: Object.entries(ANGLES).map(([id, a]) => ({ id, label: a.label, guess: !!a.guess })),
-      prices: PRICES, positions: POSITIONS, ratios: RATIOS, maxPhotos: MAX_PHOTOS, teamCode: process.env.SIGNUP_CODE || '', keepHours: KEEP_HOURS,
+      prices: PRICES, positions: POSITIONS, ratios: RATIOS, maxPhotos: MAX_PHOTOS, keepHours: KEEP_HOURS,
       spent: sum?.cost || 0, made: sum?.count || 0,
       settings: await getSettings(req.user._id),
     });

@@ -84,7 +84,6 @@ details > div { margin-top: 14px; }
 .nothumb { display: grid; place-items: center; padding: 6px; font-size: .75rem; background: var(--card); overflow: hidden; overflow-wrap: anywhere; }
 .thumbs button { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; min-height: 0; padding: 0; line-height: 1; border-radius: 50%; }
 .note { padding: 10px 14px; background: #fbf3dc; border-radius: 9px; }
-.code { user-select: all; font-family: ui-monospace, Menlo, monospace; }
 .error { padding: 10px 14px; background: #fbe9e7; color: var(--bad); border-radius: 9px; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 14px; }

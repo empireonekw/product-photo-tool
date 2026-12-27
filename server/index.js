@@ -8,7 +8,6 @@ if (existsSync(path.join(root, '.env'))) process.loadEnvFile(path.join(root, '.e
 
 const stop = (why) => { console.error(why); process.exit(1); };
 if (!process.env.OPENROUTER_API_KEY) stop('OPENROUTER_API_KEY is missing in the .env file.');
-if (process.env.NODE_ENV === 'production' && (process.env.SIGNUP_CODE || '').length < 8) stop('Set SIGNUP_CODE (8 characters or more) in the .env file. Without it anyone could sign up and spend your credit.');
 const { connect, disconnect } = await import('./db.js');
 const { openFiles } = await import('./files.js');
 const { resumeQueue } = await import('./queue.js');

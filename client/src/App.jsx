@@ -32,7 +32,7 @@ export default function App() {
   }, [load]);
 
   if (error) return <main className="narrow"><p className="error" role="alert">{error}</p><button onClick={load}>Try again</button></main>;
-  if (me && !me.email) return <Account needCode={me.needCode} done={load} />;
+  if (me && !me.email) return <Account done={load} />;
   if (!config) return <main><p className="muted">Loading…</p></main>;
 
   const logout = async () => {
@@ -57,9 +57,9 @@ export default function App() {
   </>;
 }
 
-function Account({ needCode, done }) {
+function Account({ done }) {
   const [isNew, setNew] = useState(false);
-  const [form, setForm] = useState({ email: '', password: '', code: '' });
+  const [form, setForm] = useState({ email: '', password: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const set = (name) => (e) => setForm({ ...form, [name]: e.target.value });
@@ -75,7 +75,6 @@ function Account({ needCode, done }) {
       <h1>{isNew ? 'Create your account' : 'Log in'}</h1>
       <label className="field">Email<input type="email" name="email" autoComplete="email" required autoFocus value={form.email} onChange={set('email')} /></label>
       <label className="field">Password<input type="password" name="password" required minLength={isNew ? 8 : undefined} autoComplete={isNew ? 'new-password' : 'current-password'} value={form.password} onChange={set('password')} />{isNew && <small>At least 8 characters.</small>}</label>
-      {isNew && needCode && <label className="field">Team code<input value={form.code} required onChange={set('code')} /></label>}
       {error && <p className="error" role="alert">{error}</p>}
       <button className="primary wide" disabled={busy}>{isNew ? 'Sign up' : 'Log in'}</button>
       <p className="muted">{isNew ? 'Already have an account?' : 'New here?'} <button type="button" className="link" onClick={() => { setNew(!isNew); setError(''); }}>{isNew ? 'Log in' : 'Sign up'}</button></p>

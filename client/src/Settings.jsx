@@ -106,7 +106,6 @@ export default function Settings({ config, saved }) {
             </div>
           </details>
         </section>
-        {config.teamCode && <p className="small">Team code for new accounts: <strong className="code">{config.teamCode}</strong></p>}
         <p className="muted small">Total so far: {count(total.made, 'picture')}, {money(total.spent)}</p>
       </div>
     </div>

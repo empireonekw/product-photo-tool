@@ -47,21 +47,17 @@ export const signupLimit = rateLimit({ windowMs: 60 * minutes, limit: 10, skipFa
 export const signupTries = rateLimit({ windowMs: 15 * minutes, limit: 40, message: tooMany('15 minutes') });
 
 const read = (req) => {
-  const { email, password, code } = req.body || {};
+  const { email, password } = req.body || {};
   return {
     email: typeof email === 'string' ? email.trim().toLowerCase() : '',
     password: typeof password === 'string' ? password : '',
-    code: typeof code === 'string' ? code.trim() : '',
   };
 };
-// The very first account on your own computer needs no code: only you can open the tool there.
-const codeNeeded = (first) => !!process.env.SIGNUP_CODE && !(first && !process.env.HOST);
 const no = (res, error, status = 400) => res.status(status).json({ error });
 
 export async function signup(req, res) {
-  const { email, password, code } = read(req);
+  const { email, password } = read(req);
   const first = !(await User.exists({}));
-  if (codeNeeded(first) && code !== process.env.SIGNUP_CODE) return no(res, 'The team code is not right. Ask the person who runs this tool.');
   if (email.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return no(res, 'Enter a valid email address.');
   if (password.length < 8 || password.length > 200) return no(res, 'Use a password of at least 8 characters.');
   let user;
@@ -85,7 +81,7 @@ export async function login(req, res) {
 export const logout = (req, res) => res.clearCookie('pt', cookie(req)).json({ ok: true });
 export const me = async (req, res) => {
   const user = await whoIs(req);
-  res.json({ email: user?.email || null, needCode: !user && codeNeeded(!(await User.exists({}))) });
+  res.json({ email: user?.email || null });
 };
 export async function needLogin(req, res, next) {
   req.user = await whoIs(req);
